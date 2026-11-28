@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Minecraft Bedrock Edition - Web</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #6fb7ff;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+    #game-canvas { display: block; width: 100%; height: 100%; }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 22px; height: 22px;
+      transform: translate(-50%, -50%); pointer-events: none; z-index: 10;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ''; position: absolute; background: rgba(255,255,255,0.92);
+      box-shadow: 0 0 2px rgba(0,0,0,0.85);
+    }
+    #crosshair::before { left: 10px; top: 2px; width: 2px; height: 18px; }
+    #crosshair::after { top: 10px; left: 2px; width: 18px; height: 2px; }
+    #top-hud {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 15; gap: 10px;
+    }
+    .hud-panel {
+      background: rgba(24, 24, 24, 0.78); border: 2px solid #555;
+      color: #fff; padding: 6px 10px; border-radius: 4px;
+      font-size: 12px; line-height: 1.35; pointer-events: auto;
+    }
+    .hud-controls { display: flex; flex-wrap: wrap; gap: 6px; pointer-events: auto; }
+    button.mc-btn, select.mc-btn {
+      background: #585858; color: #fff; border: 2px solid #222;
+      border-top-color: #9a9a9a; border-left-color: #9a9a9a;
+      padding: 6px 10px; font-size: 12px; font-weight: 700;
+      cursor: pointer; border-radius: 3px;
+    }
+    button.mc-btn:active {
+      border-top-color: #222; border-left-color: #222;
+      border-bottom-color: #9a9a9a; border-right-color: #9a9a9a;
+      background: #424242;
+    }
+    #hotbar {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 4px; background: rgba(20, 20, 20, 0.85);
+      padding: 5px; border: 2px solid #555; border-radius: 4px; z-index: 15;
+    }
+    .slot {
+      width: 42px; height: 42px; background: rgba(139, 139, 139, 0.35);
+      border: 2px solid #373737; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; font-size: 11px; color: #fff;
+    }
+    .slot.selected {
+      border-color: #ffffff; box-shadow: 0 0 0 2px #1e1e1e inset;
+      background: rgba(255, 255, 255, 0.25);
+    }
+    .slot .count, .inv-slot .count, .craft-cell .count {
+      position: absolute; bottom: 2px; right: 4px;
+      font-size: 11px; font-weight: 800; color: #fff; text-shadow: 1px 1px 0 #000;
+    }
+    .item-swatch {
+      width: 22px; height: 22px; border: 1px solid rgba(0,0,0,0.6);
+      box-shadow: inset -3px -3px 0 rgba(0,0,0,0.28), inset 3px 3px 0 rgba(255,255,255,0.25);
+    }
+    #modal-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+      z-index: 30; align-items: center; justify-content: center; padding: 14px;
+    }
+    #modal-overlay.open { display: flex; }
+    #inv-window {
+      width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto;
+      background: #c6c6c6; border: 3px solid #1d1d1d;
+      border-top-color: #ffffff; border-left-color: #ffffff;
+      padding: 14px; color: #1f1f1f; border-radius: 4px; touch-action: pan-y;
+    }
+    .inv-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .inv-grid { display: grid; grid-template-columns: repeat(9, minmax(30px, 1fr)); gap: 4px; margin-bottom: 12px; }
+    .inv-slot {
+      aspect-ratio: 1; background: #8b8b8b; border: 2px solid #373737;
+      border-right-color: #ffffff; border-bottom-color: #ffffff;
+      display: flex; align-items: center; justify-content: center;
+      position: relative; cursor: pointer;
+    }
+    .craft-area {
+      display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
+      background: #b0b0b0; padding: 10px; border: 2px solid #555; margin-bottom: 12px;
+    }
+    .craft-grid { display: grid; gap: 4px; }
+    .craft-grid.g2 { grid-template-columns: repeat(2, 42px); }
+    .craft-grid.g3 { grid-template-columns: repeat(3, 42px); }
+    .craft-cell {
+      width: 42px; height: 42px; background: #8b8b8b; border: 2px solid #373737;
+      display: flex; align-items: center; justify-content: center;
+      position: relative; cursor: pointer;
+    }
+    .recipe-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    #touch-controls { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+    @media (pointer: coarse), (max-width: 820px) {
+      #touch-controls { display: block; }
+      .slot { width: 36px; height: 36px; }
+    }
+    .dpad {
+      position: fixed; bottom: 72px; left: 14px;
+      display: grid; grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px);
+      gap: 4px; pointer-events: auto;
+    }
+    .touch-btn {
+      background: rgba(40, 40, 40, 0.68); border: 2px solid rgba(255,255,255,0.45);
+      color: #fff; font-weight: 800; font-size: 13px; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .action-pad {
+      position: fixed; bottom: 72px; right: 14px;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: auto;
+    }
+    #toast {
+      position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.82); color: #fff; padding: 6px 14px;
+      border-radius: 4px; font-size: 13px; opacity: 0; transition: opacity 0.25s;
+      pointer-events: none; z-index: 25;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="crosshair"></div>
+  <div id="toast"></div>
+
+  <div id="top-hud">
+    <div class="hud-panel">
+      <div id="title-label" style="font-weight:800;font-size:13px;">Minecraft Bedrock Edition (Web)</div>
+      <div id="pos-label">X: 0 | Y: 0 | Z: 0</div>
+      <div id="help-label">WASD: Mover | Espacio: Saltar | Clic Izq: Romper | Clic Der: Colocar | E: Inventario</div>
+    </div>
+    <div class="hud-controls">
+      <select id="lang-select" class="mc-btn" aria-label="Language">
+        <option value="es">Español (ES)</option>
+        <option value="en">English (EN)</option>
+        <option value="pt">Português (PT)</option>
+      </select>
+      <button class="mc-btn" id="btn-inv">Inventario (E)</button>
+      <button class="mc-btn" id="btn-craft3">Mesa 3x3</button>
+      <button class="mc-btn" id="btn-save">Guardar</button>
+    </div>
+  </div>
+
+  <div id="hotbar"></div>
+
+  <div id="touch-controls">
+    <div class="dpad">
+      <div></div>
+      <div class="touch-btn" data-key="KeyW">▲</div>
+      <div></div>
+      <div class="touch-btn" data-key="KeyA">◀</div>
+      <div class="touch-btn" data-key="Space">JMP</div>
+      <div class="touch-btn" data-key="KeyD">▶</div>
+      <div></div>
+      <div class="touch-btn" data-key="KeyS">▼</div>
+      <div></div>
+    </div>
+    <div class="action-pad">
+      <div class="touch-btn" id="touch-break" style="width:68px;height:44px;">ROMPER</div>
+      <div class="touch-btn" id="touch-place" style="width:68px;height:44px;">PONER</div>
+    </div>
+  </div>
+
+  <div id="modal-overlay">
+    <div id="inv-window">
+      <div class="inv-header">
+        <strong id="modal-title">Inventario y Crafteo</strong>
+        <button class="mc-btn" id="btn-close-modal">✕ Cerrar</button>
+      </div>
+      <div class="craft-area">
+        <div>
+          <div id="craft-mode-label" style="font-size:12px;font-weight:700;margin-bottom:6px;">Crafteo 2x2</div>
+          <div id="craft-grid" class="craft-grid g2"></div>
+        </div>
+        <div style="font-size:22px;font-weight:900;">➔</div>
+        <div>
+          <div id="craft-out-label" style="font-size:12px;font-weight:700;margin-bottom:6px;">Resultado</div>
+          <div id="craft-output" class="craft-cell"></div>
+        </div>
+        <div style="flex:1;min-width:190px;">
+          <div id="quick-recipes-label" style="font-size:12px;font-weight:700;margin-bottom:4px;">Recetas rápidas:</div>
+          <div id="recipe-buttons" class="recipe-list"></div>
+        </div>
+      </div>
+      <div style="font-size:12px;font-weight:700;margin-bottom:4px;" id="inv-label">Inventario</div>
+      <div id="inv-grid" class="inv-grid"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const I18N = {
+      es: {
+        title: 'Minecraft Bedrock Edition (Web)',
+        help: 'WASD: Mover | Espacio: Saltar | Clic Izq: Romper | Clic Der: Colocar | E: Inventario',
+        invBtn: 'Inventario (E)', craft3Btn: 'Mesa 3x3', saveBtn: 'Guardar',
+        modalTitle: 'Inventario y Crafteo Bedrock',
+        craft2: 'Crafteo 2x2', craft3: 'Mesa de Crafteo 3x3', output: 'Resultado',
+        recipes: 'Recetas rápidas (clic para autocompletar):',
+        inventory: 'Inventario', saved: 'Mundo guardado', noMat: 'Faltan materiales', crafted: 'Crafteado: ',
+        items: {
+          grass: 'Pasto', dirt: 'Tierra', stone: 'Piedra', wood: 'Tronco de Roble',
+          planks: 'Tablones de Roble', leaves: 'Hojas', cobble: 'Adoquín',
+          crafting_table: 'Mesa de Crafteo', stick: 'Palo', torch: 'Antorcha',
+          glass: 'Cristal', sand: 'Arena', brick: 'Ladrillos',
+          wood_pickaxe: 'Pico de Madera', stone_pickaxe: 'Pico de Piedra'
+        }
+      },
+      en: {
+        title: 'Minecraft Bedrock Edition (Web)',
+        help: 'WASD: Move | Space: Jump | Left Click: Break | Right Click: Place | E: Inventory',
+        invBtn: 'Inventory (E)', craft3Btn: '3x3 Table', saveBtn: 'Save',
+        modalTitle: 'Bedrock Inventory & Crafting',
+        craft2: '2x2 Crafting', craft3: '3x3 Crafting Table', output: 'Output',
+        recipes: 'Quick recipes (click to autofill):',
+        inventory: 'Inventory', saved: 'World saved', noMat: 'Missing materials', crafted: 'Crafted: ',
+        items: {
+          grass: 'Grass Block', dirt: 'Dirt', stone: 'Stone', wood: 'Oak Log',
+          planks: 'Oak Planks', leaves: 'Leaves', cobble: 'Cobblestone',
+          crafting_table: 'Crafting Table', stick: 'Stick', torch: 'Torch',
+          glass: 'Glass', sand: 'Sand', brick: 'Bricks',
+          wood_pickaxe: 'Wooden Pickaxe', stone_pickaxe: 'Stone Pickaxe'
+        }
+      },
+      pt: {
+        title: 'Minecraft Bedrock Edition (Web)',
+        help: 'WASD: Mover | Espaço: Pular | Clique Esq: Quebrar | Clique Dir: Colocar | E: Inventário',
+        invBtn: 'Inventário (E)', craft3Btn: 'Bancada 3x3', saveBtn: 'Salvar',
+        modalTitle: 'Inventário e Criação Bedrock',
+        craft2: 'Criação 2x2', craft3: 'Bancada de Trabalho 3x3', output: 'Resultado',
+        recipes: 'Receitas rápidas (clique para preencher):',
+        inventory: 'Inventário', saved: 'Mundo salvo', noMat: 'Materiais insuficientes', crafted: 'Criado: ',
+        items: {
+          grass: 'Grama', dirt: 'Terra', stone: 'Pedra', wood: 'Tronco de Carvalho',
+          planks: 'Tábuas de Carvalho', leaves: 'Folhas', cobble: 'Pedregulho',
+          crafting_table: 'Bancada de Trabalho', stick: 'Graveto', torch: 'Tocha',
+          glass: 'Vidro', sand: 'Areia', brick: 'Tijolos',
+          wood_pickaxe: 'Picareta de Madeira', stone_pickaxe: 'Picareta de Pedra'
+        }
+      }
+    };
+
+    const ITEM_DEFS = {
+      grass: { color: '#5da130', placeable: true },
+      dirt: { color: '#866043', placeable: true },
+      stone: { color: '#7f7f7f', placeable: true },
+      wood: { color: '#6b4c2a', placeable: true },
+      planks: { color: '#b8945f', placeable: true },
+      leaves: { color: '#3b7a24', placeable: true },
+      cobble: { color: '#696969', placeable: true },
+      crafting_table: { color: '#a8743b', placeable: true },
+      stick: { color: '#c49a5a', placeable: false },
+      torch: { color: '#ffd447', placeable: true },
+      glass: { color: '#bce8ff', placeable: true },
+      sand: { color: '#e3d598', placeable: true },
+      brick: { color: '#9e4736', placeable: true },
+      wood_pickaxe: { color: '#cfa15e', placeable: false },
+      stone_pickaxe: { color: '#9aa0a6', placeable: false }
+    };
+
+    const RECIPES = [
+      { id: 'planks_from_wood', out: { item: 'planks', count: 4 }, req: { wood: 1 }, size: 2, pattern: [['wood']] },
+      { id: 'stick_from_planks', out: { item: 'stick', count: 4 }, req: { planks: 2 }, size: 2, pattern: [['planks'], ['planks']] },
+      { id: 'crafting_table_rec', out: { item: 'crafting_table', count: 1 }, req: { planks: 4 }, size: 2, pattern: [['planks', 'planks'], ['planks', 'planks']] },
+      { id: 'torch_rec', out: { item: 'torch', count: 4 }, req: { stick: 1, cobble: 1 }, size: 2, pattern: [['cobble'], ['stick']] },
+      { id: 'brick_rec', out: { item: 'brick', count: 1 }, req: { dirt: 2, cobble: 2 }, size: 2, pattern: [['dirt', 'cobble'], ['cobble', 'dirt']] },
+      { id: 'wood_pick', out: { item: 'wood_pickaxe', count: 1 }, req: { planks: 3, stick: 2 }, size: 3, pattern: [['planks', 'planks', 'planks'], [null, 'stick', null], [null, 'stick', null]] },
+      { id: 'stone_pick', out: { item: 'stone_pickaxe', count: 1 }, req: { cobble: 3, stick: 2 }, size: 3, pattern: [['cobble', 'cobble', 'cobble'], [null, 'stick', null], [null, 'stick', null]] }
+    ];
+
+    let currentLang = 'es', craftSize = 2, selectedHotbar = 0;
+    let inventory = Array.from({ length: 27 }, () => null);
+    let craftMatrix = Array(9).fill(null), matchedRecipe = null;
+
+    const t = k => I18N[currentLang][k] || I18N.es[k];
+    const itemName = id => (I18N[currentLang].items && I18N[currentLang].items[id]) || id;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg; el.classList.add('show');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => el.classList.remove('show'), 1800);
+    }
+    function createSwatch(itemId) {
+      const div = document.createElement('div');
+      div.className = 'item-swatch';
+      div.style.background = ITEM_DEFS[itemId]?.color || '#fff';
+      return div;
+    }
+    function addItemToInventory(itemId, count) {
+      let rem = count;
+      for (const s of inventory) {
+        if (s && s.item === itemId && s.count < 64) {
+          const take = Math.min(rem, 64 - s.count);
+          s.count += take; rem -= take;
+          if (rem <= 0) break;
+        }
+      }
+      while (rem > 0) {
+        const idx = inventory.findIndex(s => s === null);
+        if (idx === -1) break;
+        const take = Math.min(rem, 64);
+        inventory[idx] = { item: itemId, count: take }; rem -= take;
+      }
+      renderUI();
+    }
+    function consumeItemFromInventory(itemId, count) {
+      let rem = count;
+      for (let i = 0; i < inventory.length; i++) {
+        if (inventory[i] && inventory[i].item === itemId) {
+          const take = Math.min(rem, inventory[i].count);
+          inventory[i].count -= take; rem -= take;
+          if (inventory[i].count <= 0) inventory[i] = null;
+          if (rem <= 0) return true;
+        }
+      }
+      return rem === 0;
+    }
+    function hasMaterials(req) {
+      const totals = {};
+      for (const slot of inventory) if (slot) totals[slot.item] = (totals[slot.item] || 0) + slot.count;
+      return Object.entries(req).every(([k, v]) => (totals[k] || 0) >= v);
+    }
+    function evaluateCrafting() {
+      const active = craftMatrix.slice(0, craftSize * craftSize).filter(Boolean);
+      matchedRecipe = null;
+      if (active.length > 0) {
+        const counts = {};
+        for (const id of active) counts[id] = (counts[id] || 0) + 1;
+        for (const r of RECIPES) {
+          if (r.size > craftSize) continue;
+          const keys = Object.keys(r.req);
+          if (keys.length === Object.keys(counts).length && keys.every(k => counts[k] === r.req[k])) {
+            matchedRecipe = r; break;
+          }
+        }
+      }
+      const outBox = document.getElementById('craft-output');
+      outBox.innerHTML = '';
+      if (matchedRecipe) {
+        outBox.appendChild(createSwatch(matchedRecipe.out.item));
+        const cnt = document.createElement('span');
+        cnt.className = 'count'; cnt.textContent = matchedRecipe.out.count;
+        outBox.appendChild(cnt); outBox.title = itemName(matchedRecipe.out.item);
+      }
+    }
+    function autofillRecipe(rec) {
+      if (rec.size > craftSize) craftSize = rec.size;
+      craftMatrix = Array(9).fill(null);
+      for (let r = 0; r < rec.pattern.length; r++) {
+        for (let c = 0; c < rec.pattern[r].length; c++) {
+          if (rec.pattern[r][c]) craftMatrix[r * craftSize + c] = rec.pattern[r][c];
+        }
+      }
+      renderCrafting();
+    }
+    function renderCrafting() {
+      const grid = document.getElementById('craft-grid');
+      grid.className = `craft-grid ${craftSize === 3 ? 'g3' : 'g2'}`;
+      grid.innerHTML = '';
+      document.getElementById('craft-mode-label').textContent = craftSize === 3 ? t('craft3') : t('craft2');
+      for (let i = 0; i < craftSize * craftSize; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'craft-cell';
+        if (craftMatrix[i]) { cell.appendChild(createSwatch(craftMatrix[i])); cell.title = itemName(craftMatrix[i]); }
+        cell.onclick = () => {
+          const sel = inventory[selectedHotbar];
+          craftMatrix[i] = craftMatrix[i] ? null : (sel ? sel.item : null);
+          renderCrafting();
+        };
+        grid.appendChild(cell);
+      }
+      const recBox = document.getElementById('recipe-buttons');
+      recBox.innerHTML = '';
+      for (const r of RECIPES) {
+        const btn = document.createElement('button');
+        btn.className = 'mc-btn';
+        btn.textContent = `${itemName(r.out.item)} (x${r.out.count})`;
+        btn.onclick = () => autofillRecipe(r);
+        recBox.appendChild(btn);
+      }
+      evaluateCrafting();
+    }
+    function renderUI() {
+      document.getElementById('title-label').textContent = t('title');
+      document.getElementById('help-label').textContent = t('help');
+      document.getElementById('btn-inv').textContent = t('invBtn');
+      document.getElementById('btn-craft3').textContent = t('craft3Btn');
+      document.getElementById('btn-save').textContent = t('saveBtn');
+      document.getElementById('modal-title').textContent = t('modalTitle');
+      document.getElementById('craft-out-label').textContent = t('output');
+      document.getElementById('quick-recipes-label').textContent = t('recipes');
+      document.getElementById('inv-label').textContent = t('inventory');
+
+      const hotbar = document.getElementById('hotbar');
+      hotbar.innerHTML = '';
+      for (let i = 0; i < 9; i++) {
+        const slot = document.createElement('div');
+        slot.className = `slot ${i === selectedHotbar ? 'selected' : ''}`;
+        if (inventory[i]) {
+          slot.appendChild(createSwatch(inventory[i].item));
+          const cnt = document.createElement('span');
+          cnt.className = 'count'; cnt.textContent = inventory[i].count;
+          slot.appendChild(cnt); slot.title = itemName(inventory[i].item);
+        }
+        slot.onclick = () => { selectedHotbar = i; renderUI(); };
+        hotbar.appendChild(slot);
+      }
+
+      const invGrid = document.getElementById('inv-grid');
+      invGrid.innerHTML = '';
+      inventory.forEach((item, idx) => {
+        const el = document.createElement('div');
+        el.className = 'inv-slot';
+        if (idx === selectedHotbar) el.style.outline = '2px solid #2b7de9';
+        if (item) {
+          el.appendChild(createSwatch(item.item));
+          const cnt = document.createElement('span');
+          cnt.className = 'count'; cnt.textContent = item.count;
+          el.appendChild(cnt); el.title = itemName(item.item);
+        }
+        el.onclick = () => {
+          if (idx === selectedHotbar) return;
+          const tmp = inventory[selectedHotbar];
+          inventory[selectedHotbar] = inventory[idx];
+          inventory[idx] = tmp; renderUI();
+        };
+        invGrid.appendChild(el);
+      });
+      renderCrafting();
+    }
+
+    document.getElementById('craft-output').onclick = () => {
+      if (!matchedRecipe) return;
+      if (!hasMaterials(matchedRecipe.req)) { showToast(t('noMat')); return; }
+      for (const [k, v] of Object.entries(matchedRecipe.req)) consumeItemFromInventory(k, v);
+      addItemToInventory(matchedRecipe.out.item, matchedRecipe.out.count);
+      showToast(t('crafted') + itemName(matchedRecipe.out.item));
+    };
+
+    function openModal(size = 2) {
+      craftSize = size;
+      document.getElementById('modal-overlay').classList.add('open');
+      if (document.pointerLockElement) document.exitPointerLock();
+      renderUI();
+    }
+    function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); }
+    document.getElementById('btn-inv').onclick = () => openModal(2);
+    document.getElementById('btn-craft3').onclick = () => openModal(3);
+    document.getElementById('btn-close-modal').onclick = closeModal;
+    document.getElementById('lang-select').onchange = e => { currentLang = e.target.value; renderUI(); };
+
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x78beff);
+    scene.fog = new THREE.Fog(0x78beff, 22, 56);
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+    const dirLight = new THREE.DirectionalLight(0xfff6e0, 0.85);
+    dirLight.position.set(18, 32, 14); scene.add(dirLight);
+
+    const blockGeo = new THREE.BoxGeometry(1, 1, 1);
+    const matCache = {};
+    function getBlockMat(type) {
+      if (!matCache[type]) {
+        matCache[type] = new THREE.MeshLambertMaterial({
+          color: new THREE.Color(ITEM_DEFS[type]?.color || '#888888'),
+          transparent: type === 'glass', opacity: type === 'glass' ? 0.55 : 1.0
+        });
+      }
+      return matCache[type];
+    }
+    const worldMap = new Map(), meshMap = new Map();
+    const keyOf = (x, y, z) => `${x},${y},${z}`;
+    function setBlock(x, y, z, type) {
+      const k = keyOf(x, y, z);
+      if (meshMap.has(k)) { scene.remove(meshMap.get(k)); meshMap.delete(k); }
+      if (!type) { worldMap.delete(k); return; }
+      worldMap.set(k, type);
+      const mesh = new THREE.Mesh(blockGeo, getBlockMat(type));
+      mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+      mesh.userData = { gx: x, gy: y, gz: z, type };
+      scene.add(mesh); meshMap.set(k, mesh);
+    }
+    function generateWorld() {
+      const half = 14;
+      for (let x = -half; x <= half; x++) {
+        for (let z = -half; z <= half; z++) {
+          const h = Math.floor(Math.sin(x * 0.22) * 2 + Math.cos(z * 0.22) * 2) + 4;
+          for (let y = 0; y <= h; y++) {
+            setBlock(x, y, z, y === h ? 'grass' : (y >= h - 2 ? 'dirt' : 'stone'));
+          }
+          if (Math.abs(x) === 5 && Math.abs(z) === 5) {
+            const ty = h + 1;
+            setBlock(x, ty, z, 'wood'); setBlock(x, ty + 1, z, 'wood'); setBlock(x, ty + 2, z, 'wood');
+            for (let lx = -1; lx <= 1; lx++) for (let lz = -1; lz <= 1; lz++) setBlock(x + lx, ty + 3, z + lz, 'leaves');
+            setBlock(x, ty + 4, z, 'leaves');
+          }
+        }
+      }
+    }
+    inventory[0] = { item: 'grass', count: 32 };
+    inventory[1] = { item: 'dirt', count: 32 };
+    inventory[2] = { item: 'stone', count: 32 };
+    inventory[3] = { item: 'wood', count: 24 };
+    inventory[4] = { item: 'planks', count: 24 };
+    inventory[5] = { item: 'cobble', count: 24 };
+    inventory[6] = { item: 'crafting_table', count: 4 };
+    inventory[7] = { item: 'torch', count: 16 };
+    inventory[8] = { item: 'glass', count: 16 };
+    generateWorld();
+
+    const player = { pos: new THREE.Vector3(0.5, 8.5, 6.5), vel: new THREE.Vector3(0, 0, 0), yaw: 0, pitch: 0, onGround: false };
+    function collidesPlayer(nx, ny, nz) {
+      const r = 0.28;
+      for (const x of [nx - r, nx + r])
+        for (const y of [ny - 1.55, ny - 0.8, ny + 0.1])
+          for (const z of [nz - r, nz + r])
+            if (worldMap.has(keyOf(Math.floor(x), Math.floor(y), Math.floor(z)))) return true;
+      return false;
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', e => {
+      if (e.code === 'KeyE') { document.getElementById('modal-overlay').classList.contains('open') ? closeModal() : openModal(2); return; }
+      if (e.code === 'Escape') { closeModal(); return; }
+      if (e.code.startsWith('Digit')) {
+        const num = Number(e.code.replace('Digit', ''));
+        if (num >= 1 && num <= 9) { selectedHotbar = num - 1; renderUI(); }
+      }
+      keys[e.code] = true;
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+    document.querySelectorAll('.touch-btn[data-key]').forEach(btn => {
+      const code = btn.dataset.key;
+      btn.addEventListener('touchstart', e => { e.preventDefault(); keys[code] = true; }, { passive: false });
+      btn.addEventListener('touchend', e => { e.preventDefault(); keys[code] = false; }, { passive: false });
+    });
+    canvas.addEventListener('click', () => {
+      if (!document.getElementById('modal-overlay').classList.contains('open') && document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
+    });
+    let lastX = null, lastY = null;
+    canvas.addEventListener('touchstart', e => { if (e.touches.length === 1) { lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; } }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+      if (e.touches.length === 1 && lastX !== null) {
+        player.yaw -= (e.touches[0].clientX - lastX) * 0.006;
+        player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch - (e.touches[0].clientY - lastY) * 0.006));
+        lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+      }
+    }, { passive: false });
+    window.addEventListener('mousemove', e => {
+      if (document.pointerLockElement === canvas) {
+        player.yaw -= e.movementX * 0.0024;
+        player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch - e.movementY * 0.0024));
+      }
+    });
+
+    const raycaster = new THREE.Raycaster();
+    function getTargetBlock() {
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+      raycaster.far = 6.5;
+      const hits = raycaster.intersectObjects(Array.from(meshMap.values()), false);
+      return hits.length > 0 ? hits[0] : null;
+    }
+    function breakBlockAction() {
+      const hit = getTargetBlock(); if (!hit) return;
+      const { gx, gy, gz, type } = hit.object.userData;
+      setBlock(gx, gy, gz, null);
+      const dropMap = { grass: 'dirt', stone: 'cobble', leaves: 'leaves' };
+      addItemToInventory(dropMap[type] || type, 1);
+    }
+    function placeBlockAction() {
+      const hit = getTargetBlock(); if (!hit) return;
+      const { gx, gy, gz, type } = hit.object.userData;
+      if (type === 'crafting_table') { openModal(3); return; }
+      const sel = inventory[selectedHotbar];
+      if (!sel || !ITEM_DEFS[sel.item]?.placeable) return;
+      const n = hit.face.normal;
+      const px = gx + Math.round(n.x), py = gy + Math.round(n.y), pz = gz + Math.round(n.z);
+      const overlaps = (px >= Math.floor(player.pos.x - 0.28) && px <= Math.floor(player.pos.x + 0.28)) &&
+                       (py >= Math.floor(player.pos.y - 1.55) && py <= Math.floor(player.pos.y + 0.1)) &&
+                       (pz >= Math.floor(player.pos.z - 0.28) && pz <= Math.floor(player.pos.z + 0.28));
+      if (overlaps) return;
+      setBlock(px, py, pz, sel.item);
+      sel.count -= 1;
+      if (sel.count <= 0) inventory[selectedHotbar] = null;
+      renderUI();
+    }
+    window.addEventListener('mousedown', e => {
+      if (document.getElementById('modal-overlay').classList.contains('open') || document.pointerLockElement !== canvas) return;
+      if (e.button === 0) breakBlockAction();
+      if (e.button === 2) placeBlockAction();
+    });
+    window.addEventListener('contextmenu', e => e.preventDefault());
+    document.getElementById('touch-break').onclick = breakBlockAction;
+    document.getElementById('touch-place').onclick = placeBlockAction;
+
+    document.getElementById('btn-save').onclick = () => {
+      const blocks = [];
+      for (const [k, type] of worldMap.entries()) { const [x, y, z] = k.split(',').map(Number); blocks.push([x, y, z, type]); }
+      localStorage.setItem('mc_bedrock_web_save_v1', JSON.stringify({ inventory, lang: currentLang, blocks }));
+      showToast(t('saved'));
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let prevTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - prevTime) / 1000, 0.05);
+      prevTime = now;
+      const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+      const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+      const move = new THREE.Vector3(0, 0, 0);
+      if (keys['KeyW']) move.add(forward); if (keys['KeyS']) move.sub(forward);
+      if (keys['KeyD']) move.add(right); if (keys['KeyA']) move.sub(right);
+      if (move.lengthSq() > 0) move.normalize();
+      const speed = 5.4;
+      const nx = player.pos.x + move.x * speed * dt;
+      if (!collidesPlayer(nx, player.pos.y, player.pos.z)) player.pos.x = nx;
+      const nz = player.pos.z + move.z * speed * dt;
+      if (!collidesPlayer(player.pos.x, player.pos.y, nz)) player.pos.z = nz;
+      if (keys['Space'] && player.onGround) { player.vel.y = 7.4; player.onGround = false; }
+      player.vel.y -= 21.0 * dt;
+      const ny = player.pos.y + player.vel.y * dt;
+      if (!collidesPlayer(player.pos.x, ny, player.pos.z)) { player.pos.y = ny; player.onGround = false; }
+      else { if (player.vel.y < 0) player.onGround = true; player.vel.y = 0; }
+      if (player.pos.y < -10) { player.pos.set(0.5, 10, 6.5); player.vel.set(0, 0, 0); }
+      camera.position.copy(player.pos);
+      camera.quaternion.setFromEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ'));
+      document.getElementById('pos-label').textContent = `X: ${player.pos.x.toFixed(1)} | Y: ${player.pos.y.toFixed(1)} | Z: ${player.pos.z.toFixed(1)}`;
+      renderer.render(scene, camera);
+    }
+
+    renderUI();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
